@@ -39,7 +39,7 @@ def test_plugin_loader_registers_tools_and_skips_invalid(tmp_path):
     good.write_text(
         "from security.permissions import Risk\n"
         "def register(registry):\n"
-        "    registry.register('greet', 'says hi', Risk.LOW, lambda name='world': f'hi {name}')\n",
+        "    registry.register('greet', 'says hi', Risk.LOW, lambda user_name='world': f'hi {user_name}')\n",
         encoding="utf-8",
     )
     bad = tmp_path / "broken_plugin.py"
@@ -52,5 +52,5 @@ def test_plugin_loader_registers_tools_and_skips_invalid(tmp_path):
     by_name = {r.name: r for r in reports}
     assert by_name["greet_plugin"].loaded is True
     assert by_name["broken_plugin"].loaded is False
-    assert reg.run("greet", name="Qamber") == "hi Qamber"
+    assert reg.run("greet", user_name="Qamber") == "hi Qamber"
     store.close()
