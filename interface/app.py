@@ -1,4 +1,4 @@
-"""JARVIS Phase 6 Desktop UI: Chat, Voice (PTT + TTS), Activity Panel, Privacy Dashboard."""
+"""JARVIS Phase 6 Desktop UI: Real AI Chat, Voice (PTT + TTS), Activity Panel, Privacy Dashboard."""
 from __future__ import annotations
 
 import sys
@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.ai_engine import AIError, create_provider
+from core.assistant import Assistant
 from core.configuration import APP_NAME, load_settings
 from core.logging_setup import setup_logging
 from memory.store import MemoryStore
@@ -58,18 +60,51 @@ class JarvisWindow(QMainWindow):
         self.speaker = Speaker()
         self.listener = Listener(duration=5.0, language="en-US")
         self.privacy = PrivacyState()
+
+        self.assistant: Assistant | None = None
+        self._base_prompt = ""
+        self._ai_status = "AI offline (using local tools only)"
+
+        if reply_fn is None:
+            try:
+                provider = create_provider(self.settings)
+                self.assistant = Assistant(provider)
+                self._base_prompt = self.assistant.conversation.system_prompt
+                self._refresh_memory_prompt()
+                self._ai_status = f"AI connected: {self.settings.ai_provider} / {self.settings.ai_model}"
+            except AIError as exc:
+                self._ai_status = f"AI setup issue: {exc}"
+
         self._reply_fn = reply_fn or self._default_reply
 
         self._build_ui()
         self.log_activity("JARVIS UI started.")
+        self.log_activity(self._ai_status)
+
+    def _refresh_memory_prompt(self) -> None:
+        if self.assistant is None:
+            return
+        if self.privacy.memory_allowed:
+            facts = [m["text"] for m in self.store.list_memories()]
+            extra = (
+                "\nFacts the user asked you to remember:\n" + "\n".join(f"- {t}" for t in facts)
+                if facts
+                else ""
+            )
+            self.assistant.conversation.system_prompt = self._base_prompt + extra
+        else:
+            self.assistant.conversation.system_prompt = self._base_prompt
 
     def _default_reply(self, text: str) -> str:
-        low = text.lower()
-        if "time" in low:
+        low = text.lower().strip()
+        if low in ("time", "what time is it", "current time"):
             return self.registry.run("current_time")
-        if "system" in low or "sysinfo" in low:
+        if low in ("system", "sysinfo", "system info"):
             return self.registry.run("system_info")
-        return f"Echo: {text} (Connect AI provider for full chat)"
+        if self.assistant is not None:
+            self._refresh_memory_prompt()
+            return self.assistant.ask(text)
+        return f"Echo: {text} ({self._ai_status})"
 
     def _build_ui(self) -> None:
         tabs = QTabWidget()
@@ -155,6 +190,8 @@ class JarvisWindow(QMainWindow):
 
     def _set_privacy(self, attr: str, value: bool, label: str) -> None:
         setattr(self.privacy, attr, bool(value))
+        if attr == "memory_allowed":
+            self._refresh_memory_prompt()
         self.log_activity(f"Privacy: {label} -> {'ON' if value else 'OFF'}")
 
     def _on_tts_toggle(self, value: bool) -> None:
@@ -174,8 +211,12 @@ class JarvisWindow(QMainWindow):
         self.input_field.clear()
         self.chat_view.append(f"<b>You:</b> {text}")
         self.log_activity(f"User sent message ({len(text)} chars)")
+        QApplication.processEvents()
         try:
             reply = self._reply_fn(text)
+        except AIError as exc:
+            reply = f"AI Error: {exc}"
+            self.log_activity(f"AI error: {exc}")
         except Exception as exc:
             reply = f"Error: {exc}"
             self.log_activity(f"Reply error: {type(exc).__name__}")
