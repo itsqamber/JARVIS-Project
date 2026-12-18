@@ -49,12 +49,12 @@ def _cmd_plugins() -> int:
 
 
 def _cmd_cli() -> int:
-    from core import chat
+    import chat
 
     if hasattr(chat, "main"):
         chat.main()
         return 0
-    print("CLI chat entry point not found in core.chat.")
+    print("CLI chat entry point not found in chat.py.")
     return 1
 
 
@@ -75,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--plugins", action="store_true", help="List and validate plugins.")
     group.add_argument("--cli", action="store_true", help="Launch terminal chat.")
     group.add_argument("--ui", action="store_true", help="Launch PySide6 desktop UI.")
+    group.add_argument("--hud", action="store_true", help="Launch animated JARVIS Holographic HUD.")
     return parser
 
 
@@ -86,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_ui()
     if args.cli:
         return _cmd_cli()
-
+    if args.hud:
+        from interface.jarvis_hud import run_hud
+        return run_hud()
     try:
         settings = load_settings()
         log = setup_logging(settings)
