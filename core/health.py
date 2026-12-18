@@ -58,7 +58,13 @@ def run_health_check(
         )
     )
 
-    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+    api_key = (
+        os.getenv("JARVIS_AI_API_KEY")
+        or os.getenv("AI_API_KEY")
+        or os.getenv("GEMINI_API_KEY")
+        or os.getenv("GOOGLE_API_KEY")
+        or ""
+    )
     items.append(
         CheckItem(
             "AI API key",
