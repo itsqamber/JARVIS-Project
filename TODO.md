@@ -9,8 +9,8 @@
 - [x] Safe app/file tools, offline commands
 - [x] Voice (push-to-talk, then wake word)
 - [x] PySide6 UI, activity and privacy dashboards
-- [ ] Web research, document tools
-- [ ] Personal manager, smart clipboard
-- [ ] Agents, context awareness, plugin system
-- [ ] Screen vision, system health monitor
-- [ ] Robot hardware layer (disabled until hardware exists)
+- [x] Web research, document tools
+- [x] Personal manager, smart clipboard
+- [x] Agents, context awareness, plugin system
+- [x] Screen vision, system health monitor
+- [x] Robot hardware layer (disabled until hardware exists)

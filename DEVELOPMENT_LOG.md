@@ -45,3 +45,8 @@
 - Added `core/agents.py` (keyword router + coding, research, writing, automation, general agents + context prompt builder).
 - Added `core/plugins.py` (safe plugin loader for `plugins/*.py` registering tools into `ToolRegistry`).
 - Result: (fill in after running `python -m pytest -q`)
+
+## 2026-12-18 - Phase 10: Final Integration, Health Check & Unified Launcher
+- Added `core/health.py` (startup diagnostics for Python, env/provider, SQLite, approved dirs, tools, plugins).
+- Updated `main.py` with clean flags: `--check`, `--plugins`, `--cli`, `--ui`.
+- Result: (fill in after running `python -m pytest -q`)
