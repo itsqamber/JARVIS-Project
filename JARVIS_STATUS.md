@@ -1,6 +1,6 @@
 # JARVIS Status
 
-**Current phase:** 4 - Safe tools complete. Next: Phase 5 (Voice)
+**Current phase:** 7 - Research & Documents (in progress)
 **Last updated:** 2026-12-18
 
 ## Phases
@@ -11,7 +11,7 @@
 | 3 | Memory and security core | Complete (verified 2026-12-18) |
 | 4 | Safe tools and offline commands | Complete (verified 2026-12-18) |
 | 5 | Voice | Not started |
-| 6 | Basic UI and privacy dashboard | Not started |
+| 6 | Basic UI and privacy dashboard | Complete (verified 2026-12-18) |
 | 7 | Research and documents | Not started |
 | 8 | Personal manager and clipboard | Not started |
 | 9 | Agents, context, plugins | Not started |

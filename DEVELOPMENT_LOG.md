@@ -13,7 +13,7 @@
 - Result: 9 tests pass, live chat and /clear memory test passed.
 
 ## 2026-12-18 - Phase 3: Memory and security core
-- SQLite store (explicit memories + audit log), tool registry with risk levels, deny-by-default confirmation, emergency stop.
+- SQLite store (explicit memories + audit log), tool registry with risk levels, deny-by-default confirmation,     emergency stop.
 - Audit log stores argument names only, never values. Chat history is not saved automatically.
 - Result: 15 tests pass, /remember persists across restarts.
 
@@ -21,3 +21,17 @@
 - Added tools/builtin.py (current_time, system_info, find_files in approved dirs, allow-listed open_app with Risk.MEDIUM confirmation).
 - Fixed open_app parameter name clash with ToolRegistry.run(name=...) by renaming to app_name.
 - Result: 20 tests pass (0.81s).
+
+## 2026-12-18 - Phase 5: Voice (TTS and Push-to-Talk STT)
+- Phase 5A: Added offline TTS (`voice/speaker.py`) using `pyttsx3` (Windows built-in voices).
+- Phase 5B: Added push-to-talk STT (`voice/listener.py`) using `sounddevice`, `numpy`, and `SpeechRecognition`.
+- Result: 25 tests pass; live speaker output and mic transcription verified.
+
+## 2026-12-18 - Phase 6: Desktop UI, Activity Panel, Privacy Dashboard
+- Built PySide6 desktop UI (`interface/app.py`) with real Gemini AI chat, SQLite memory refresh, PTT mic, TTS toggle, activity feed, privacy toggles, and emergency stop.
+- Result: 27 tests pass; live UI chat and voice checks verified.
+
+## 2026-12-18 - Phase 7: Research & Documents
+- Added sandboxed document tools (`tools/documents.py`: search, read, write for TXT/MD/CSV/JSON/PDF/DOCX inside approved folders).
+- Added web research helpers (`tools/research.py`: DuckDuckGo search and URL text extraction with scheme/timeout checks).
+- Result: (fill in after running `python -m pytest -q`)

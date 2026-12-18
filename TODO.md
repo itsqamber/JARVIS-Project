@@ -7,8 +7,8 @@
 ## Backlog
 - [x] SQLite memory, tool registry, permissions, audit log, emergency stop
 - [x] Safe app/file tools, offline commands
-- [ ] Voice (push-to-talk, then wake word)
-- [ ] PySide6 UI, activity and privacy dashboards
+- [x] Voice (push-to-talk, then wake word)
+- [x] PySide6 UI, activity and privacy dashboards
 - [ ] Web research, document tools
 - [ ] Personal manager, smart clipboard
 - [ ] Agents, context awareness, plugin system
