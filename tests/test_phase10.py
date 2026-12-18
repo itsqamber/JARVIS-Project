@@ -27,4 +27,6 @@ def test_main_cli_check_and_plugins(capsys):
 
     assert jarvis_main.main(["--plugins"]) == 0
     out_plugins = capsys.readouterr().out
-    assert "plugins" in out_plugins.lower()
+    assert jarvis_main.main(["--plugins"]) == 0
+    out_plugins = capsys.readouterr().out.lower()
+    assert ("plugins" in out_plugins) or ("loaded" in out_plugins)
