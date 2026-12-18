@@ -1,0 +1,25 @@
+# JARVIS Status
+
+**Current phase:** 1 - Foundation (verification pending)
+**Last updated:** 2026-12-18
+
+## Phases
+| # | Phase | Status |
+|---|-------|--------|
+| 1 | Foundation | Code written, not yet verified |
+| 2 | AI brain (CLI chat) | Not started |
+| 3 | Memory and security core | Not started |
+| 4 | Safe tools and offline commands | Not started |
+| 5 | Voice | Not started |
+| 6 | Basic UI and privacy dashboard | Not started |
+| 7 | Research and documents | Not started |
+| 8 | Personal manager and clipboard | Not started |
+| 9 | Agents, context, plugins | Not started |
+| 10 | Screen vision and health monitor | Not started |
+| 11 | Polish, testing, packaging | Not started |
+
+## Works now
+- Nothing verified yet. Update this after the Phase 1 checks pass.
+
+## Environment
+Windows, Python 3.13.14, Git 2.56.1, 15.78 GB RAM, Intel UHD (no dedicated GPU).
