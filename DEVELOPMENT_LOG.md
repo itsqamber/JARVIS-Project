@@ -40,3 +40,8 @@
 - Added SQLite-backed task/reminder manager (`tools/manager.py`).
 - Added safe smart clipboard helper (`tools/clipboard.py`) with translate, summarize, and improve prompt builders.
 - Result: (fill in after running `python -m pytest -q`)
+
+## 2026-12-18 - Phase 9: Multi-Agent Router, Context Awareness & Plugins
+- Added `core/agents.py` (keyword router + coding, research, writing, automation, general agents + context prompt builder).
+- Added `core/plugins.py` (safe plugin loader for `plugins/*.py` registering tools into `ToolRegistry`).
+- Result: (fill in after running `python -m pytest -q`)

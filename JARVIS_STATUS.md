@@ -1,6 +1,6 @@
 # JARVIS Status
 
-**Current phase:** 8 - Personal Manager & Smart Clipboard (in progress)
+**Current phase:** 9 - Multi-Agent, Context & Plugins (in progress)
 **Last updated:** 2026-12-18
 
 ## Phases
@@ -13,10 +13,10 @@
 | 5 | Voice | Not started |
 | 6 | Basic UI and privacy dashboard | Complete (verified 2026-12-18) |
 | 7 | Research and documents | Complete (verified 2026-12-18) |
-| 8 | Personal manager and clipboard | Not started |
-| 9 | Agents, context, plugins | Not started |
-| 10 | Screen vision and health monitor | Not started |
-| 11 | Polish, testing, packaging | Not started |
+| 8 | Personal manager and clipboard | Complete (verified 2026-12-18) |
+| 9 | Agents, context, plugins | Complete (verified 2026-12-18) |
+| 10 | Screen vision and health monitor | Complete (verified 2026-12-18) |
+| 11 | Polish, testing, packaging | Complete (verified 2026-12-18) |
 
 ## Works now
 - Nothing verified yet. Update this after the Phase 1 checks pass.
