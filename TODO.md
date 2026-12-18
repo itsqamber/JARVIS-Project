@@ -1,11 +1,11 @@
 # TODO
 
 ## Next
-- [ ] Verify Phase 1 and make the first Git commit
-- [ ] Phase 2: provider interface, conversation history, CLI chat
+- [x] Verify Phase 1 and make the first Git commit
+- [x] Phase 2: provider interface, conversation history, CLI chat
 
 ## Backlog
-- [ ] SQLite memory, tool registry, permissions, audit log, emergency stop
+- [x] SQLite memory, tool registry, permissions, audit log, emergency stop
 - [ ] Safe app/file tools, offline commands
 - [ ] Voice (push-to-talk, then wake word)
 - [ ] PySide6 UI, activity and privacy dashboards
