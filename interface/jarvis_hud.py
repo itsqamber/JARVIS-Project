@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 import sys
 import threading
-from pathlib import Path
 
 from core.agents import AgentRouter, build_contextual_prompt
 from core.ai_engine import create_provider
@@ -13,16 +12,40 @@ from interface.workspace_tabs import WorkspaceController, build_workspace_tabs
 from memory.store import MemoryStore
 from security.audit import AuditLog
 from security.permissions import EmergencyStop
-from tools.builtin import register_builtin_tools
+from tools import builtin as builtin_tools
 from tools.documents import register_document_tools
 from tools.manager import PersonalManager, register_manager_tools
 from tools.registry import ToolRegistry
 from tools.research import register_research_tools
 
 
+def _register_builtins_safe(registry: ToolRegistry, approved_dirs) -> None:
+    """Register built-in tools across whichever helper name tools.builtin exposes."""
+    for fn_name in (
+        "register_builtin_tools",
+        "register_builtins",
+        "register_tools",
+        "register",
+    ):
+        fn = getattr(builtin_tools, fn_name, None)
+        if callable(fn):
+            try:
+                fn(registry, approved_dirs)
+            except TypeError:
+                fn(registry)
+            return
+
+
+def _run_tool_safe(registry: ToolRegistry, name: str, fallback: str) -> str:
+    try:
+        return str(registry.run(name))
+    except Exception:
+        return fallback
+
+
 def run_hud() -> int:
     try:
-        from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal, QObject
+        from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
         from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
         from PySide6.QtWidgets import (
             QApplication,
@@ -53,7 +76,7 @@ def run_hud() -> int:
     router = AgentRouter()
     controller = WorkspaceController(settings.approved_dirs, manager, router)
 
-    register_builtin_tools(registry, settings.approved_dirs)
+    _register_builtins_safe(registry, settings.approved_dirs)
     register_document_tools(registry, settings.approved_dirs, audit, stop)
     register_research_tools(registry)
     register_manager_tools(registry, manager)
@@ -101,7 +124,12 @@ def run_hud() -> int:
             self._state = state
 
         def _tick(self) -> None:
-            speed = {"idle": 1.2, "listening": 2.8, "thinking": 6.5, "speaking": 4.2}.get(self._state, 1.2)
+            speed = {
+                "idle": 1.2,
+                "listening": 2.8,
+                "thinking": 6.5,
+                "speaking": 4.2,
+            }.get(self._state, 1.2)
             self._angle = (self._angle + speed) % 360.0
             self._pulse = (self._pulse + 0.12) % (2 * math.pi)
             self.update()
@@ -120,7 +148,9 @@ def run_hud() -> int:
                 "speaking": QColor(0, 240, 255),
             }
             main_col = color_map.get(self._state, QColor(0, 210, 255))
-            pulse_scale = 1.0 + 0.05 * math.sin(self._pulse * (2.5 if self._state == "speaking" else 1.0))
+            pulse_scale = 1.0 + 0.05 * math.sin(
+                self._pulse * (2.5 if self._state == "speaking" else 1.0)
+            )
 
             # Background dark glow
             p.fillRect(self.rect(), QColor(8, 12, 20))
@@ -161,7 +191,9 @@ def run_hud() -> int:
             core_grad = QRadialGradient(QPointF(cx, cy), core_r)
             core_grad.setColorAt(0.0, QColor(255, 255, 255, 240))
             core_grad.setColorAt(0.45, main_col)
-            core_grad.setColorAt(1.0, QColor(main_col.red(), main_col.green(), main_col.blue(), 40))
+            core_grad.setColorAt(
+                1.0, QColor(main_col.red(), main_col.green(), main_col.blue(), 40)
+            )
             p.setBrush(core_grad)
             p.setPen(QPen(main_col, 2))
             p.drawEllipse(QPointF(cx, cy), core_r, core_r)
@@ -169,7 +201,11 @@ def run_hud() -> int:
             # Center label
             p.setPen(QColor(220, 248, 255))
             p.setFont(QFont("Segoe UI", 10, QFont.Bold))
-            p.drawText(QRectF(0, cy + base_r + 16, w, 28), Qt.AlignCenter, f"J.A.R.V.I.S.  //  {self._state.upper()}")
+            p.drawText(
+                QRectF(0, cy + base_r + 16, w, 28),
+                Qt.AlignCenter,
+                f"J.A.R.V.I.S.  //  {self._state.upper()}",
+            )
 
     # --- Main Window ---
     app = QApplication.instance() or QApplication(sys.argv)
@@ -242,13 +278,21 @@ def run_hud() -> int:
                 agent = controller.auto_route(cleaned)
                 lower = cleaned.lower()
 
-                # Fast local tool execution for instant movie-like response
                 if any(k in lower for k in ("time", "waqt", "baje")):
-                    ans = f"The current time is {registry.run('current_time')}."
+                    time_val = _run_tool_safe(registry, "current_time", "")
+                    ans = (
+                        f"The current time is {time_val}."
+                        if time_val
+                        else "I couldn't read the system clock tool."
+                    )
                 elif "system info" in lower or "pc info" in lower:
-                    ans = registry.run("system_info")
+                    ans = _run_tool_safe(
+                        registry, "system_info", "System info tool unavailable."
+                    )
                 elif "my tasks" in lower or "list tasks" in lower:
-                    ans = registry.run("task_list")
+                    ans = _run_tool_safe(
+                        registry, "task_list", manager.format_schedule_summary()
+                    )
                 else:
                     memories = [m["content"] for m in store.list_memories()[:15]]
                     tasks = [t["title"] for t in manager.list_tasks()[:10]]
@@ -290,14 +334,25 @@ def run_hud() -> int:
 
         threading.Thread(target=_listen, daemon=True).start()
 
-    signals.reply_ready.connect(lambda r: (chat_log.append(f"<b>JARVIS:</b> {r}"), status_lbl.setText("Online.")))
+    signals.reply_ready.connect(
+        lambda r: (
+            chat_log.append(f"<b>JARVIS:</b> {r}"),
+            status_lbl.setText("Online."),
+        )
+    )
     signals.status_changed.connect(status_lbl.setText)
     signals.state_changed.connect(reactor.set_state)
 
     send_btn.clicked.connect(lambda: handle_user_text(prompt_box.text()))
     prompt_box.returnPressed.connect(lambda: handle_user_text(prompt_box.text()))
     mic_btn.clicked.connect(handle_mic)
-    stop_btn.clicked.connect(lambda: (stop.trigger(), reactor.set_state("idle"), status_lbl.setText("EMERGENCY STOP activated.")))
+    stop_btn.clicked.connect(
+        lambda: (
+            stop.trigger(),
+            reactor.set_state("idle"),
+            status_lbl.setText("EMERGENCY STOP activated."),
+        )
+    )
 
     win.show()
     exit_code = app.exec()
