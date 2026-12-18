@@ -19,8 +19,8 @@ def _make_registry(tmp_path) -> ToolRegistry:
     stop = EmergencyStop()
     reg = ToolRegistry(audit, stop, confirm=lambda _n, _a: True)
 
-    def _ping(name: str = "world") -> str:
-        return f"pong:{name}"
+    def _ping(target: str = "world") -> str:
+        return f"pong:{target}"
 
     def _wipe() -> str:
         return "wiped"
@@ -34,7 +34,7 @@ def test_extract_and_strip_tool_calls():
     reply = 'Main check karta hoon.\nTOOL_CALL: {"tool": "doc_search", "args": {"query": "notes"}}\nURDU: میں چیک کرتا ہوں۔'
     calls = extract_tool_calls(reply)
     assert calls == [{"tool": "doc_search", "args": {"query": "notes"}}]
-    cleaned = strip_calls = strip_tool_calls(reply)
+    cleaned = strip_tool_calls(reply)
     assert "TOOL_CALL" not in cleaned
     assert "Main check karta hoon." in cleaned
 
@@ -50,7 +50,7 @@ def test_execute_low_and_high_risk_gating(tmp_path):
     reg = _make_registry(tmp_path)
     assert len(available_tool_specs(reg)) == 2
 
-    low_res = execute_tool_call(reg, "ping", {"name": "jarvis"})
+    low_res = execute_tool_call(reg, "ping", {"target": "jarvis"})
     assert low_res.ok and low_res.output == "pong:jarvis"
 
     denied = execute_tool_call(reg, "wipe_data", {}, confirm_high_risk=lambda _n, _r, _a: False)

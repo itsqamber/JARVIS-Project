@@ -1,13 +1,22 @@
 ﻿"""Safe, risk-gated tool dispatcher for JARVIS HUD & CLI."""
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Callable
 
-from security.permissions import RiskLevel
 from tools.registry import ToolError, ToolRegistry
+
+try:
+    from tools.registry import RiskLevel  # type: ignore[attr-defined]
+except Exception:
+    class RiskLevel(str, Enum):
+        LOW = "LOW"
+        MEDIUM = "MEDIUM"
+        HIGH = "HIGH"
 
 
 @dataclass
@@ -24,14 +33,12 @@ _TOOL_LINE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
-# Keywords that indicate a tool-worthy request in Roman Urdu, Urdu script, or English.
 _TIME_WORDS = ("time", "waqt", "baje", "date", "tareekh", "ٹائم", "وقت", "ڈیٹ", "تاریخ")
 _SYS_WORDS = ("system info", "pc info", "specs", "ram", "cpu")
 _TASK_LIST_WORDS = ("my tasks", "list tasks", "tasks", "schedule", "کام", "ٹاسک")
 
 
 def extract_tool_calls(text: str) -> list[dict[str, Any]]:
-    """Extract explicit JSON tool calls from AI output if present."""
     calls: list[dict[str, Any]] = []
 
     for match in _TOOL_LINE.finditer(text):
@@ -51,7 +58,6 @@ def extract_tool_calls(text: str) -> list[dict[str, Any]]:
 
 
 def strip_tool_calls(text: str) -> str:
-    """Remove TOOL_CALL lines or JSON tool blocks before displaying to the user."""
     cleaned = _TOOL_LINE.sub("", text)
     cleaned = _JSON_BLOCK.sub("", cleaned)
     return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
@@ -65,7 +71,6 @@ def _safe_load_json(raw: str) -> Any:
 
 
 def infer_quick_tool(user_text: str) -> tuple[str, dict[str, Any]] | None:
-    """Fast deterministic routing for common Roman Urdu, Urdu, and English requests."""
     lower = user_text.lower().strip()
 
     if any(w in lower for w in _TIME_WORDS):
@@ -80,7 +85,6 @@ def infer_quick_tool(user_text: str) -> tuple[str, dict[str, Any]] | None:
 
 
 def available_tool_specs(registry: ToolRegistry) -> list[dict[str, Any]]:
-    """Return a compact schema summary of registered tools for system prompts."""
     specs: list[dict[str, Any]] = []
     tools_map = getattr(registry, "_tools", {})
     if not isinstance(tools_map, dict):
@@ -104,7 +108,6 @@ def execute_tool_call(
     args: dict[str, Any] | None = None,
     confirm_high_risk: Callable[[str, str, dict[str, Any]], bool] | None = None,
 ) -> ToolCallResult:
-    """Execute a registered tool with risk-aware confirmation."""
     payload = args or {}
     tools_map = getattr(registry, "_tools", {})
     tool = tools_map.get(tool_name) if isinstance(tools_map, dict) else None
@@ -117,15 +120,16 @@ def execute_tool_call(
         )
 
     risk = getattr(tool, "risk", RiskLevel.LOW)
-    if risk in (RiskLevel.MEDIUM, RiskLevel.HIGH):
+    risk_name = getattr(risk, "name", str(risk)).upper()
+    if risk_name in ("MEDIUM", "HIGH"):
         if confirm_high_risk is None:
             return ToolCallResult(
                 tool_name=tool_name,
                 ok=False,
-                output=f"Confirmation required for {risk.name} tool '{tool_name}'.",
+                output=f"Confirmation required for {risk_name} tool '{tool_name}'.",
                 denied=True,
             )
-        approved = confirm_high_risk(tool_name, risk.name, payload)
+        approved = confirm_high_risk(tool_name, risk_name, payload)
         if not approved:
             return ToolCallResult(
                 tool_name=tool_name,
@@ -135,7 +139,24 @@ def execute_tool_call(
             )
 
     try:
-        raw_result = registry.run(tool_name, **payload)
+        sig = inspect.signature(registry.run)
+        params = list(sig.parameters.values())
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+        positional_params = [
+            p
+            for p in params
+            if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+        ]
+
+        if has_var_kw:
+            safe_payload = dict(payload)
+            if len(positional_params) >= 1 and positional_params[0].name == "name":
+                safe_payload.pop("name", None)
+            raw_result = registry.run(tool_name, **safe_payload)
+        elif len(positional_params) >= 2:
+            raw_result = registry.run(tool_name, payload)
+        else:
+            raw_result = registry.run(tool_name)
         return ToolCallResult(tool_name=tool_name, ok=True, output=str(raw_result))
     except ToolError as exc:
         return ToolCallResult(tool_name=tool_name, ok=False, output=f"ToolError: {exc}")
