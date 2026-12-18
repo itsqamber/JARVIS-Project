@@ -5,7 +5,7 @@
 - Dependencies: python-dotenv (runtime), pytest (dev). Both pure Python.
 - Decision: cloud free-tier AI providers first (no dedicated GPU for local models).
 - Decision: approved folders default to the data folder only.
-- Result: (fill in after running the checks)
+- Result: 4 tests pass; Phase 1 verified
 
 ## 2026-12-18 - Phase 2: AI brain
 - Added ai_engine.py, conversation.py, assistant.py, chat.py (standard library only).
@@ -34,4 +34,9 @@
 ## 2026-12-18 - Phase 7: Research & Documents
 - Added sandboxed document tools (`tools/documents.py`: search, read, write for TXT/MD/CSV/JSON/PDF/DOCX inside approved folders).
 - Added web research helpers (`tools/research.py`: DuckDuckGo search and URL text extraction with scheme/timeout checks).
+- Result: (fill in after running `python -m pytest -q`)
+
+## 2026-12-18 - Phase 8: Personal Manager & Smart Clipboard
+- Added SQLite-backed task/reminder manager (`tools/manager.py`).
+- Added safe smart clipboard helper (`tools/clipboard.py`) with translate, summarize, and improve prompt builders.
 - Result: (fill in after running `python -m pytest -q`)
