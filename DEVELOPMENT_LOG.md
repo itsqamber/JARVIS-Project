@@ -16,3 +16,8 @@
 - SQLite store (explicit memories + audit log), tool registry with risk levels, deny-by-default confirmation, emergency stop.
 - Audit log stores argument names only, never values. Chat history is not saved automatically.
 - Result: 15 tests pass, /remember persists across restarts.
+
+## 2026-12-18 - Phase 4: Safe tools and offline commands
+- Added tools/builtin.py (current_time, system_info, find_files in approved dirs, allow-listed open_app with Risk.MEDIUM confirmation).
+- Fixed open_app parameter name clash with ToolRegistry.run(name=...) by renaming to app_name.
+- Result: 20 tests pass (0.81s).
