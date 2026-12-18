@@ -1,9 +1,11 @@
 """JARVIS Phase 12: Sci-Fi Animated Arc Reactor HUD with Voice Loop & Live Tools."""
 from __future__ import annotations
 
+import io
 import math
 import sys
 import threading
+import wave
 
 from core.agents import AgentRouter, build_contextual_prompt
 from core.ai_engine import create_provider
@@ -20,7 +22,6 @@ from tools.research import register_research_tools
 
 
 def _register_builtins_safe(registry: ToolRegistry, approved_dirs) -> None:
-    """Register built-in tools across whichever helper name tools.builtin exposes."""
     for fn_name in (
         "register_builtin_tools",
         "register_builtins",
@@ -63,7 +64,6 @@ def run_hud() -> int:
         print(f"PySide6 is required for --hud: {exc}")
         return 1
 
-    # --- State & Backend Setup ---
     settings = load_settings()
     db_path = settings.data_dir / "jarvis.db"
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -86,20 +86,25 @@ def run_hud() -> int:
     class Signals(QObject):
         reply_ready = Signal(str)
         status_changed = Signal(str)
-        state_changed = Signal(str)  # idle | listening | thinking | speaking
+        state_changed = Signal(str)
+        heard_text = Signal(str)
 
     signals = Signals()
+    voice_mode = {"enabled": False}
 
-    # Optional TTS helper
     def speak_async(text: str) -> None:
+        if not voice_mode["enabled"]:
+            signals.state_changed.emit("idle")
+            return
+
         def _worker() -> None:
             signals.state_changed.emit("speaking")
             try:
                 import pyttsx3  # type: ignore[import-not-found]
 
                 engine = pyttsx3.init()
-                engine.setProperty("rate", 178)
-                engine.say(text[:450])
+                engine.setProperty("rate", 172)
+                engine.say(text[:350])
                 engine.runAndWait()
             except Exception:
                 pass
@@ -108,7 +113,6 @@ def run_hud() -> int:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    # --- Animated Arc Reactor Face Widget ---
     class ArcReactorWidget(QWidget):
         def __init__(self) -> None:
             super().__init__()
@@ -152,7 +156,6 @@ def run_hud() -> int:
                 self._pulse * (2.5 if self._state == "speaking" else 1.0)
             )
 
-            # Background dark glow
             p.fillRect(self.rect(), QColor(8, 12, 20))
             grad = QRadialGradient(QPointF(cx, cy), base_r * 1.45 * pulse_scale)
             glow = QColor(main_col)
@@ -163,7 +166,6 @@ def run_hud() -> int:
             p.setPen(Qt.NoPen)
             p.drawEllipse(QPointF(cx, cy), base_r * 1.45, base_r * 1.45)
 
-            # Outer dashed rotating ring
             pen = QPen(main_col, 3)
             pen.setStyle(Qt.DashLine)
             p.setPen(pen)
@@ -175,7 +177,6 @@ def run_hud() -> int:
             p.drawEllipse(QRectF(-r1, -r1, r1 * 2, r1 * 2))
             p.restore()
 
-            # Counter-rotating inner segmented arcs
             pen2 = QPen(main_col, 4)
             p.setPen(pen2)
             p.save()
@@ -186,7 +187,6 @@ def run_hud() -> int:
                 p.drawArc(QRectF(-r2, -r2, r2 * 2, r2 * 2), start * 16, 75 * 16)
             p.restore()
 
-            # Core reactor circle
             core_r = base_r * 0.36 * pulse_scale
             core_grad = QRadialGradient(QPointF(cx, cy), core_r)
             core_grad.setColorAt(0.0, QColor(255, 255, 255, 240))
@@ -198,7 +198,6 @@ def run_hud() -> int:
             p.setPen(QPen(main_col, 2))
             p.drawEllipse(QPointF(cx, cy), core_r, core_r)
 
-            # Center label
             p.setPen(QColor(220, 248, 255))
             p.setFont(QFont("Segoe UI", 10, QFont.Bold))
             p.drawText(
@@ -207,7 +206,6 @@ def run_hud() -> int:
                 f"J.A.R.V.I.S.  //  {self._state.upper()}",
             )
 
-    # --- Main Window ---
     app = QApplication.instance() or QApplication(sys.argv)
     win = QMainWindow()
     win.setWindowTitle("J.A.R.V.I.S. — Holographic Command Center")
@@ -226,7 +224,6 @@ def run_hud() -> int:
 
     root_splitter = QSplitter(Qt.Horizontal)
 
-    # Left Panel: Reactor + Quick Status + Chat
     left = QWidget()
     left_layout = QVBoxLayout(left)
     reactor = ArcReactorWidget()
@@ -235,19 +232,21 @@ def run_hud() -> int:
 
     chat_log = QTextEdit()
     chat_log.setReadOnly(True)
-    chat_log.append("<b>JARVIS:</b> Systems online, sir. How can I help you today?")
+    chat_log.append("<b>JARVIS:</b> Systems online, sir. Roman Urdu ya English mein baat karein.")
 
     input_row = QHBoxLayout()
     prompt_box = QLineEdit()
     prompt_box.setPlaceholderText("Ask JARVIS anything or give a command...")
     send_btn = QPushButton("Send")
     mic_btn = QPushButton("🎤 Speak")
+    voice_btn = QPushButton("🔇 Voice OFF")
     stop_btn = QPushButton("STOP")
     stop_btn.setStyleSheet("background-color: #5c1018; border: 1px solid #ff3b5c;")
 
     input_row.addWidget(prompt_box, 1)
     input_row.addWidget(send_btn)
     input_row.addWidget(mic_btn)
+    input_row.addWidget(voice_btn)
     input_row.addWidget(stop_btn)
 
     left_layout.addWidget(reactor, 3)
@@ -255,7 +254,6 @@ def run_hud() -> int:
     left_layout.addWidget(chat_log, 4)
     left_layout.addLayout(input_row)
 
-    # Right Panel: Workspace Tabs (Docs, Tasks, Agents & Clipboard)
     tabs = build_workspace_tabs(controller)
     root_splitter.addWidget(left)
     root_splitter.addWidget(tabs)
@@ -263,7 +261,6 @@ def run_hud() -> int:
     root_splitter.setStretchFactor(1, 2)
     win.setCentralWidget(root_splitter)
 
-    # --- Handlers ---
     def handle_user_text(text: str) -> None:
         cleaned = text.strip()
         if not cleaned:
@@ -271,44 +268,56 @@ def run_hud() -> int:
         chat_log.append(f"<b>You:</b> {cleaned}")
         prompt_box.clear()
 
+        try:
+            memories = [m["content"] for m in store.list_memories()[:15]]
+        except Exception:
+            memories = []
+        try:
+            tasks = [t["title"] for t in manager.list_tasks()[:10]]
+        except Exception:
+            tasks = []
+
+        agent = controller.auto_route(cleaned)
+        lower = cleaned.lower()
+
+        if any(k in lower for k in ("time", "waqt", "baje")):
+            ans = f"Abhi waqt hai: {_run_tool_safe(registry, 'current_time', 'unavailable')}."
+            chat_log.append(f"<b>JARVIS:</b> {ans}")
+            speak_async(ans)
+            return
+        if "system info" in lower or "pc info" in lower:
+            ans = _run_tool_safe(registry, "system_info", "System info unavailable.")
+            chat_log.append(f"<b>JARVIS:</b> {ans}")
+            speak_async(ans)
+            return
+        if "my tasks" in lower or "list tasks" in lower:
+            ans = manager.format_schedule_summary()
+            chat_log.append(f"<b>JARVIS:</b> {ans}")
+            speak_async(ans)
+            return
+
         def _think() -> None:
             signals.state_changed.emit("thinking")
             signals.status_changed.emit("Thinking...")
             try:
-                agent = controller.auto_route(cleaned)
-                lower = cleaned.lower()
-
-                if any(k in lower for k in ("time", "waqt", "baje")):
-                    time_val = _run_tool_safe(registry, "current_time", "")
-                    ans = (
-                        f"The current time is {time_val}."
-                        if time_val
-                        else "I couldn't read the system clock tool."
-                    )
-                elif "system info" in lower or "pc info" in lower:
-                    ans = _run_tool_safe(
-                        registry, "system_info", "System info tool unavailable."
-                    )
-                elif "my tasks" in lower or "list tasks" in lower:
-                    ans = _run_tool_safe(
-                        registry, "task_list", manager.format_schedule_summary()
-                    )
-                else:
-                    memories = [m["content"] for m in store.list_memories()[:15]]
-                    tasks = [t["title"] for t in manager.list_tasks()[:10]]
-                    sys_prompt = build_contextual_prompt(
-                        "You are JARVIS, an intelligent, loyal, witty desktop AI assistant.",
-                        agent,
-                        memories=memories,
-                        open_tasks=tasks,
-                    )
-                    messages = [
-                        {"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": cleaned},
-                    ]
-                    ans = ai.chat(messages)
+                base = (
+                    "You are JARVIS. Reply in natural, respectful, concise Roman Urdu "
+                    "matching the user's tone. Never switch to awkward robotic English "
+                    "unless asked for code."
+                )
+                sys_prompt = build_contextual_prompt(
+                    base,
+                    agent,
+                    memories=memories,
+                    open_tasks=tasks,
+                )
+                messages = [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": cleaned},
+                ]
+                ans = ai.chat(messages)
             except Exception as exc:
-                ans = f"I encountered an issue: {exc}"
+                ans = f"Masla aa gaya: {exc}"
 
             signals.reply_ready.emit(ans)
             speak_async(ans)
@@ -318,21 +327,43 @@ def run_hud() -> int:
     def handle_mic() -> None:
         def _listen() -> None:
             signals.state_changed.emit("listening")
-            signals.status_changed.emit("Listening (speak now)...")
+            signals.status_changed.emit("Listening (5s)...")
             try:
+                import sounddevice as sd
                 import speech_recognition as sr  # type: ignore[import-not-found]
 
+                sample_rate = 16000
+                seconds = 5
+                audio_data = sd.rec(
+                    int(seconds * sample_rate),
+                    samplerate=sample_rate,
+                    channels=1,
+                    dtype="int16",
+                )
+                sd.wait()
+
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sample_rate)
+                    wf.writeframes(audio_data.tobytes())
+                buf.seek(0)
+
                 rec = sr.Recognizer()
-                with sr.Microphone() as source:
-                    audio = rec.listen(source, timeout=5, phrase_time_limit=8)
-                spoken = rec.recognize_google(audio)
-                signals.status_changed.emit(f"Heard: {spoken}")
-                handle_user_text(spoken)
+                with sr.AudioFile(buf) as source:
+                    audio = rec.record(source)
+                spoken = rec.recognize_google(audio, language="ur-PK")
+                signals.heard_text.emit(spoken)
             except Exception as exc:
-                signals.status_changed.emit(f"Mic error: {type(exc).__name__}")
+                signals.status_changed.emit(f"Mic error ({type(exc).__name__}): text chat use karein.")
                 signals.state_changed.emit("idle")
 
         threading.Thread(target=_listen, daemon=True).start()
+
+    def _toggle_voice() -> None:
+        voice_mode["enabled"] = not voice_mode["enabled"]
+        voice_btn.setText("🔊 Voice ON" if voice_mode["enabled"] else "🔇 Voice OFF")
 
     signals.reply_ready.connect(
         lambda r: (
@@ -342,10 +373,12 @@ def run_hud() -> int:
     )
     signals.status_changed.connect(status_lbl.setText)
     signals.state_changed.connect(reactor.set_state)
+    signals.heard_text.connect(handle_user_text)
 
     send_btn.clicked.connect(lambda: handle_user_text(prompt_box.text()))
     prompt_box.returnPressed.connect(lambda: handle_user_text(prompt_box.text()))
     mic_btn.clicked.connect(handle_mic)
+    voice_btn.clicked.connect(_toggle_voice)
     stop_btn.clicked.connect(
         lambda: (
             stop.trigger(),
