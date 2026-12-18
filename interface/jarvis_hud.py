@@ -1,4 +1,4 @@
-"""JARVIS Phase 12: Sci-Fi Animated Arc Reactor HUD with Voice Loop & Live Tools."""
+"""JARVIS Phase 12: Sci-Fi Animated Arc Reactor HUD with Neural TTS, Voice Loop & Live Tools."""
 from __future__ import annotations
 
 import io
@@ -19,6 +19,13 @@ from tools.documents import register_document_tools
 from tools.manager import PersonalManager, register_manager_tools
 from tools.registry import ToolRegistry
 from tools.research import register_research_tools
+from voice.neural_tts import NeuralSpeaker, SPEECH_PROMPT_SUFFIX, split_reply
+
+BASE_SYSTEM_PROMPT = (
+    "You are JARVIS. Reply in natural, respectful, concise Roman Urdu "
+    "matching the user's tone. Never switch to awkward robotic English "
+    "unless asked for code."
+)
 
 
 def _register_builtins_safe(registry: ToolRegistry, approved_dirs) -> None:
@@ -91,27 +98,21 @@ def run_hud() -> int:
 
     signals = Signals()
     voice_mode = {"enabled": False}
+    prompt_state = {"base": BASE_SYSTEM_PROMPT}
 
-    def speak_async(text: str) -> None:
-        if not voice_mode["enabled"]:
-            signals.state_changed.emit("idle")
-            return
+    # 2) Fallback pyttsx3 function passed into NeuralSpeaker
+    def _old_speak(text: str) -> None:
+        try:
+            import pyttsx3  # type: ignore[import-not-found]
 
-        def _worker() -> None:
-            signals.state_changed.emit("speaking")
-            try:
-                import pyttsx3  # type: ignore[import-not-found]
+            engine = pyttsx3.init()
+            engine.setProperty("rate", 172)
+            engine.say(text[:350])
+            engine.runAndWait()
+        except Exception:
+            pass
 
-                engine = pyttsx3.init()
-                engine.setProperty("rate", 172)
-                engine.say(text[:350])
-                engine.runAndWait()
-            except Exception:
-                pass
-            finally:
-                signals.state_changed.emit("idle")
-
-        threading.Thread(target=_worker, daemon=True).start()
+    speaker = NeuralSpeaker(fallback=_old_speak)
 
     class ArcReactorWidget(QWidget):
         def __init__(self) -> None:
@@ -128,6 +129,12 @@ def run_hud() -> int:
             self._state = state
 
         def _tick(self) -> None:
+            # 6) Sync speaking indicator directly with NeuralSpeaker
+            if speaker.is_speaking:
+                self._state = "speaking"
+            elif self._state == "speaking":
+                self._state = "idle"
+
             speed = {
                 "idle": 1.2,
                 "listening": 2.8,
@@ -261,6 +268,16 @@ def run_hud() -> int:
     root_splitter.setStretchFactor(1, 2)
     win.setCentralWidget(root_splitter)
 
+    def show_jarvis_message(reply: str) -> None:
+        # 4) Split display text and spoken text
+        shown, spoken = split_reply(reply)
+        chat_log.append(f"<b>JARVIS:</b> {shown}")
+        status_lbl.setText("Online.")
+        if voice_mode["enabled"] and spoken.strip():
+            speaker.speak(spoken)
+        else:
+            reactor.set_state("idle")
+
     def handle_user_text(text: str) -> None:
         cleaned = text.strip()
         if not cleaned:
@@ -282,31 +299,25 @@ def run_hud() -> int:
 
         if any(k in lower for k in ("time", "waqt", "baje")):
             ans = f"Abhi waqt hai: {_run_tool_safe(registry, 'current_time', 'unavailable')}."
-            chat_log.append(f"<b>JARVIS:</b> {ans}")
-            speak_async(ans)
+            show_jarvis_message(ans)
             return
         if "system info" in lower or "pc info" in lower:
             ans = _run_tool_safe(registry, "system_info", "System info unavailable.")
-            chat_log.append(f"<b>JARVIS:</b> {ans}")
-            speak_async(ans)
+            show_jarvis_message(ans)
             return
         if "my tasks" in lower or "list tasks" in lower:
             ans = manager.format_schedule_summary()
-            chat_log.append(f"<b>JARVIS:</b> {ans}")
-            speak_async(ans)
+            show_jarvis_message(ans)
             return
+
+        current_base_prompt = prompt_state["base"]
 
         def _think() -> None:
             signals.state_changed.emit("thinking")
             signals.status_changed.emit("Thinking...")
             try:
-                base = (
-                    "You are JARVIS. Reply in natural, respectful, concise Roman Urdu "
-                    "matching the user's tone. Never switch to awkward robotic English "
-                    "unless asked for code."
-                )
                 sys_prompt = build_contextual_prompt(
-                    base,
+                    current_base_prompt,
                     agent,
                     memories=memories,
                     open_tasks=tasks,
@@ -320,7 +331,6 @@ def run_hud() -> int:
                 ans = f"Masla aa gaya: {exc}"
 
             signals.reply_ready.emit(ans)
-            speak_async(ans)
 
         threading.Thread(target=_think, daemon=True).start()
 
@@ -362,15 +372,22 @@ def run_hud() -> int:
         threading.Thread(target=_listen, daemon=True).start()
 
     def _toggle_voice() -> None:
+        # 3) Toggle voice + SPEECH_PROMPT_SUFFIX
         voice_mode["enabled"] = not voice_mode["enabled"]
+        base = prompt_state["base"].replace(SPEECH_PROMPT_SUFFIX, "")
+        prompt_state["base"] = base + (SPEECH_PROMPT_SUFFIX if voice_mode["enabled"] else "")
+        if not voice_mode["enabled"]:
+            speaker.stop()
         voice_btn.setText("🔊 Voice ON" if voice_mode["enabled"] else "🔇 Voice OFF")
 
-    signals.reply_ready.connect(
-        lambda r: (
-            chat_log.append(f"<b>JARVIS:</b> {r}"),
-            status_lbl.setText("Online."),
-        )
-    )
+    def _emergency_stop() -> None:
+        # 5) Stop speaker on emergency stop
+        stop.trigger()
+        speaker.stop()
+        reactor.set_state("idle")
+        status_lbl.setText("EMERGENCY STOP activated.")
+
+    signals.reply_ready.connect(show_jarvis_message)
     signals.status_changed.connect(status_lbl.setText)
     signals.state_changed.connect(reactor.set_state)
     signals.heard_text.connect(handle_user_text)
@@ -379,16 +396,12 @@ def run_hud() -> int:
     prompt_box.returnPressed.connect(lambda: handle_user_text(prompt_box.text()))
     mic_btn.clicked.connect(handle_mic)
     voice_btn.clicked.connect(_toggle_voice)
-    stop_btn.clicked.connect(
-        lambda: (
-            stop.trigger(),
-            reactor.set_state("idle"),
-            status_lbl.setText("EMERGENCY STOP activated."),
-        )
-    )
+    stop_btn.clicked.connect(_emergency_stop)
 
     win.show()
     exit_code = app.exec()
+    # 5) Stop speaker on app exit
+    speaker.stop()
     store.close()
     return exit_code
 
