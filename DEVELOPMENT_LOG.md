@@ -50,3 +50,6 @@
 - Added `core/health.py` (startup diagnostics for Python, env/provider, SQLite, approved dirs, tools, plugins).
 - Updated `main.py` with clean flags: `--check`, `--plugins`, `--cli`, `--ui`.
 - Result: (fill in after running `python -m pytest -q`)
+## 2026-12-18 - Phase 11: Desktop UI v2 Workspace
+- Added `interface/workspace_tabs.py` with `WorkspaceController` (Documents search/read, SQLite Tasks/Due Soon, Smart Clipboard prompt prep, Agent switcher) and optional PySide6 `WorkspaceTabsWidget`.
+- Result: (fill in after running `python -m pytest -q`)
