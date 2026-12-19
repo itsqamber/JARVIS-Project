@@ -1,3 +1,7 @@
 python-dotenv>=1.0.1
 
 edge-tts>=7.0
+PySide6
+sounddevice
+SpeechRecognition
+ddgs
