@@ -76,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument("--cli", action="store_true", help="Launch terminal chat.")
     group.add_argument("--ui", action="store_true", help="Launch PySide6 desktop UI.")
     group.add_argument("--hud", action="store_true", help="Launch animated JARVIS Holographic HUD.")
+    group.add_argument("--web", action="store_true", help="Launch the browser chat (localhost only).")
     return parser
 
 
@@ -90,6 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.hud:
         from interface.jarvis_hud import run_hud
         return run_hud()
+    if args.web:
+        from interface.web_hud import main as run_web_chat
+        return run_web_chat([])
     try:
         settings = load_settings()
         log = setup_logging(settings)

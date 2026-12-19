@@ -1,6 +1,7 @@
 """JARVIS Phase 12: Sci-Fi Animated Arc Reactor HUD with Neural TTS, Voice Loop & Live Tools."""
 from __future__ import annotations
 
+import html
 import io
 import math
 import sys
@@ -20,6 +21,12 @@ from tools.manager import PersonalManager, register_manager_tools
 from tools.registry import ToolRegistry
 from tools.research import register_research_tools
 from voice.neural_tts import NeuralSpeaker, SPEECH_PROMPT_SUFFIX, split_reply
+from core.power_mode import PowerMode
+from core.tool_router import available_tool_specs, execute_tool_call, extract_tool_calls, strip_tool_calls
+from interface.uploads import UploadError, UploadManager
+from security.permissions import Risk
+from tools.site_builder import SiteBuilder, SiteError
+from voice.handsfree import EnergyRecorder, HandsFreeListener, State
 
 BASE_SYSTEM_PROMPT = (
     "You are JARVIS. Reply in natural, respectful, concise Roman Urdu "
@@ -57,6 +64,8 @@ def run_hud() -> int:
         from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
         from PySide6.QtWidgets import (
             QApplication,
+            QFileDialog,
+            QMessageBox,
             QHBoxLayout,
             QLabel,
             QLineEdit,
@@ -78,7 +87,15 @@ def run_hud() -> int:
     store = MemoryStore(str(db_path))
     audit = AuditLog(store)
     stop = EmergencyStop()
-    registry = ToolRegistry(audit, stop, confirm=lambda _n, _a: True)
+    def _ask_user(tool_name: str, args: dict) -> bool:
+        answer = QMessageBox.question(
+            None, "JARVIS permission", f"Allow tool '{tool_name}'?\nArguments: {str(args)[:400]}"
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    # Power Mode OFF (default): every MEDIUM/HIGH tool asks. ON: only LOW/MEDIUM run without asking.
+    registry = ToolRegistry(audit, stop, confirm=lambda n, a: power.confirm(n, a))
+    power = PowerMode(lambda n: registry._tools[n].risk, _ask_user, is_stopped=lambda: stop.active)
     manager = PersonalManager(store)
     router = AgentRouter()
     controller = WorkspaceController(settings.approved_dirs, manager, router)
@@ -87,6 +104,46 @@ def run_hud() -> int:
     register_document_tools(registry, settings.approved_dirs, audit, stop)
     register_research_tools(registry)
     register_manager_tools(registry, manager)
+
+    try:  # make sure the basic tools (time, system info, find files, open app) exist
+        _fallback = builtin_tools.build_registry(settings, audit, stop)
+        for _tool_name in _fallback.names():
+            if _tool_name not in registry.names():
+                registry._tools[_tool_name] = _fallback._tools[_tool_name]
+    except Exception:
+        pass
+
+    sites = SiteBuilder(settings.data_dir / "sites")
+    uploads = UploadManager(settings.data_dir / "workspace")
+
+    def _build_site(site: str, title: str = "", tagline: str = "") -> str:
+        heading = title or site
+        text = f"{heading}. {tagline}".strip()
+        folder = sites.build_landing(site, heading, tagline, [{"heading": "About", "text": text}])
+        return f"Site built in {folder}"
+
+    def _write_site(site: str, files: dict) -> str:
+        if not isinstance(files, dict):
+            raise SiteError("files must map file names to text.")
+        return f"Site saved in {sites.write_files(site, files)}"
+
+    registry.register("build_site", "Build a simple landing page. args: site, title, tagline",
+                      Risk.MEDIUM, _build_site)
+    registry.register("write_site", "Save AI-written site files. args: site, files (object: file name -> text, needs index.html)",
+                      Risk.MEDIUM, _write_site)
+    registry.register("preview_site", "Open a built site in the browser. args: site",
+                      Risk.MEDIUM, lambda site: sites.preview(site))
+    registry.register("list_sites", "List built sites", Risk.LOW,
+                      lambda: ", ".join(sites.list_sites()) or "No sites yet.")
+
+    def tools_prompt() -> str:
+        lines = [f"- {s['name']} ({s['risk']}): {s['description']}" for s in available_tool_specs(registry)]
+        return (
+            "\n\nYou can use tools. To use one, write a line exactly like:\n"
+            'TOOL_CALL: {"tool": "tool_name", "args": {}}\n'
+            "Use only tools from this list and never claim a tool ran until you see its result.\nTools:\n"
+            + "\n".join(lines)
+        )
 
     ai = create_provider(settings)
 
@@ -98,6 +155,7 @@ def run_hud() -> int:
 
     signals = Signals()
     voice_mode = {"enabled": False}
+    pending_files: list[str] = []
     prompt_state = {"base": BASE_SYSTEM_PROMPT}
 
     # 2) Fallback pyttsx3 function passed into NeuralSpeaker
@@ -113,6 +171,20 @@ def run_hud() -> int:
             pass
 
     speaker = NeuralSpeaker(fallback=_old_speak)
+
+    hf = {"listener": None, "paused_for_speech": False}
+    state_names = {State.LISTENING: "listening", State.BUSY: "thinking", State.PAUSED: "idle", State.OFF: "idle"}
+
+    def _transcribe(utterance) -> str:
+        import speech_recognition as sr  # type: ignore[import-not-found]
+
+        recognizer = sr.Recognizer()
+        with sr.AudioFile(io.BytesIO(utterance.to_wav_bytes())) as source:
+            audio = recognizer.record(source)
+        try:
+            return recognizer.recognize_google(audio, language="ur-PK")
+        except sr.UnknownValueError:
+            return ""
 
     class ArcReactorWidget(QWidget):
         def __init__(self) -> None:
@@ -215,7 +287,7 @@ def run_hud() -> int:
 
     app = QApplication.instance() or QApplication(sys.argv)
     win = QMainWindow()
-    win.setWindowTitle("J.A.R.V.I.S. — Holographic Command Center")
+    win.setWindowTitle("J.A.R.V.I.S. - Holographic Command Center")
     win.resize(1120, 680)
     win.setStyleSheet(
         """
@@ -245,15 +317,19 @@ def run_hud() -> int:
     prompt_box = QLineEdit()
     prompt_box.setPlaceholderText("Ask JARVIS anything or give a command...")
     send_btn = QPushButton("Send")
-    mic_btn = QPushButton("🎤 Speak")
-    voice_btn = QPushButton("🔇 Voice OFF")
+    mic_btn = QPushButton("Listen: OFF")
+    voice_btn = QPushButton("Voice OFF")
     stop_btn = QPushButton("STOP")
+    attach_btn = QPushButton("Attach")
+    power_btn = QPushButton("Power: OFF")
     stop_btn.setStyleSheet("background-color: #5c1018; border: 1px solid #ff3b5c;")
 
     input_row.addWidget(prompt_box, 1)
     input_row.addWidget(send_btn)
     input_row.addWidget(mic_btn)
     input_row.addWidget(voice_btn)
+    input_row.addWidget(attach_btn)
+    input_row.addWidget(power_btn)
     input_row.addWidget(stop_btn)
 
     left_layout.addWidget(reactor, 3)
@@ -274,6 +350,9 @@ def run_hud() -> int:
         chat_log.append(f"<b>JARVIS:</b> {shown}")
         status_lbl.setText("Online.")
         if voice_mode["enabled"] and spoken.strip():
+            if hf["listener"] is not None:
+                hf["listener"].pause()  # do not listen to JARVIS's own voice
+                hf["paused_for_speech"] = True
             speaker.speak(spoken)
         else:
             reactor.set_state("idle")
@@ -284,9 +363,13 @@ def run_hud() -> int:
             return
         chat_log.append(f"<b>You:</b> {cleaned}")
         prompt_box.clear()
+        if cleaned.lower() == "/resume":
+            stop.reset()
+            show_jarvis_message("Emergency stop OFF. Tools are allowed again.")
+            return
 
         try:
-            memories = [m["content"] for m in store.list_memories()[:15]]
+            memories = [m.get("content") or m.get("text", "") for m in store.list_memories()[:15]]
         except Exception:
             memories = []
         try:
@@ -310,7 +393,14 @@ def run_hud() -> int:
             show_jarvis_message(ans)
             return
 
-        current_base_prompt = prompt_state["base"]
+        current_base_prompt = prompt_state["base"] + tools_prompt()
+        attach_text = ""
+        for fname in pending_files[:3]:
+            try:
+                attach_text += f"\n\n[Attached file: {fname}]\n{uploads.read_text(fname, 6000)}"
+            except UploadError:
+                attach_text += f"\n\n[Attached file: {fname}] (not a text file: JARVIS cannot read its contents yet)"
+        pending_files.clear()
 
         def _think() -> None:
             signals.state_changed.emit("thinking")
@@ -324,7 +414,7 @@ def run_hud() -> int:
                 )
                 messages = [
                     {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": cleaned},
+                    {"role": "user", "content": cleaned + attach_text},
                 ]
                 ans = ai.chat(messages)
             except Exception as exc:
@@ -378,28 +468,121 @@ def run_hud() -> int:
         prompt_state["base"] = base + (SPEECH_PROMPT_SUFFIX if voice_mode["enabled"] else "")
         if not voice_mode["enabled"]:
             speaker.stop()
-        voice_btn.setText("🔊 Voice ON" if voice_mode["enabled"] else "🔇 Voice OFF")
+        voice_btn.setText("Voice ON" if voice_mode["enabled"] else "Voice OFF")
 
     def _emergency_stop() -> None:
         # 5) Stop speaker on emergency stop
         stop.trigger()
+        power.disable()
+        power_btn.setText("Power: OFF")
         speaker.stop()
+        if hf["listener"] is not None:
+            hf["listener"].stop()
+            hf["listener"] = None
+            mic_btn.setText("Listen: OFF")
         reactor.set_state("idle")
-        status_lbl.setText("EMERGENCY STOP activated.")
+        status_lbl.setText("EMERGENCY STOP activated. Type /resume to allow tools again.")
 
-    signals.reply_ready.connect(show_jarvis_message)
+    def on_ai_reply(reply: str) -> None:
+        calls = extract_tool_calls(reply)
+        text = strip_tool_calls(reply) if calls else reply
+        if text.strip():
+            show_jarvis_message(text)
+        for call in calls[:3]:
+            tool_name = str(call.get("tool", ""))
+            args = call.get("args") if isinstance(call.get("args"), dict) else {}
+            # the real permission check happens inside registry.run (Power Mode / dialog)
+            result = execute_tool_call(registry, tool_name, args, confirm_high_risk=lambda *_: True)
+            label = "done" if result.ok else "failed"
+            chat_log.append(f"<i>[Tool {html.escape(tool_name)} {label}]</i> {html.escape(result.output)[:1500]}")
+        if not speaker.is_speaking:
+            reactor.set_state("idle")
+            status_lbl.setText("Online.")
+
+    def attach_files() -> None:
+        paths, _filter = QFileDialog.getOpenFileNames(win, "Choose files for JARVIS")
+        for path in paths:
+            try:
+                saved = uploads.add(path)
+                pending_files.append(saved.name)
+                chat_log.append(f"<i>Attached: {html.escape(saved.name)}</i>")
+            except UploadError as exc:
+                chat_log.append(f"<i>Not attached: {html.escape(str(exc))}</i>")
+        if pending_files:
+            status_lbl.setText(f"{len(pending_files)} file(s) will be sent with your next message.")
+
+    def _toggle_power() -> None:
+        if power.enabled:
+            power.disable()
+            power_btn.setText("Power: OFF")
+            status_lbl.setText("Power Mode OFF: JARVIS asks before MEDIUM and HIGH risk tools.")
+            return
+        if stop.active:
+            status_lbl.setText("Emergency stop is active. Type /resume first.")
+            return
+        answer = QMessageBox.question(
+            win, "Power Mode",
+            "Power Mode lets JARVIS run LOW and MEDIUM risk tools (open apps, build sites) without asking.\n"
+            "HIGH risk tools still ask, and STOP switches it off.\n\nTurn it on?",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            power.enable()
+            power_btn.setText("Power: ON")
+            status_lbl.setText("Power Mode ON.")
+
+    def _toggle_listen() -> None:
+        if hf["listener"] is not None:
+            hf["listener"].stop()
+            hf["listener"] = None
+            hf["paused_for_speech"] = False
+            mic_btn.setText("Listen: OFF")
+            status_lbl.setText("Hands-free listening is OFF.")
+            reactor.set_state("idle")
+            return
+        listener = HandsFreeListener(
+            EnergyRecorder(),
+            _transcribe,
+            on_text=signals.heard_text.emit,
+            on_state=lambda s: signals.state_changed.emit(state_names[s]),
+            on_error=signals.status_changed.emit,
+        )
+        hf["listener"] = listener
+        listener.start()
+        mic_btn.setText("Listen: ON")
+        status_lbl.setText("Hands-free listening is ON. Speak any time. STOP switches it off.")
+
+    def _watch() -> None:
+        listener = hf["listener"]
+        if listener is None:
+            return
+        if listener.state == State.OFF:  # microphone failed or listener ended
+            hf["listener"] = None
+            mic_btn.setText("Listen: OFF")
+            return
+        if hf["paused_for_speech"] and not speaker.is_speaking:
+            hf["paused_for_speech"] = False
+            listener.resume()
+
+    signals.reply_ready.connect(on_ai_reply)
+    attach_btn.clicked.connect(attach_files)
+    power_btn.clicked.connect(_toggle_power)
+    watch_timer = QTimer(win)
+    watch_timer.timeout.connect(_watch)
+    watch_timer.start(300)
     signals.status_changed.connect(status_lbl.setText)
     signals.state_changed.connect(reactor.set_state)
     signals.heard_text.connect(handle_user_text)
 
     send_btn.clicked.connect(lambda: handle_user_text(prompt_box.text()))
     prompt_box.returnPressed.connect(lambda: handle_user_text(prompt_box.text()))
-    mic_btn.clicked.connect(handle_mic)
+    mic_btn.clicked.connect(_toggle_listen)
     voice_btn.clicked.connect(_toggle_voice)
     stop_btn.clicked.connect(_emergency_stop)
 
     win.show()
     exit_code = app.exec()
+    if hf["listener"] is not None:
+        hf["listener"].stop()
     # 5) Stop speaker on app exit
     speaker.stop()
     store.close()

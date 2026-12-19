@@ -63,7 +63,7 @@ def audit(root: str | Path) -> list[Finding]:
                 continue
             if path.suffix.lower() not in SCAN_SUFFIXES or size > MAX_SCAN_BYTES:
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
             if not text.strip():
                 if not exempt:
                     findings.append(Finding("blank", rel))

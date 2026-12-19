@@ -216,7 +216,18 @@ def build_default_handler(settings):
 
     store = MemoryStore(settings.data_dir / "jarvis.db")
     stop = EmergencyStop()
-    tools = build_registry(settings, AuditLog(store), stop)
+    audit = AuditLog(store)
+    tools = build_registry(settings, audit, stop)
+    try:
+        from tools.documents import register_document_tools
+        from tools.manager import PersonalManager, register_manager_tools
+        from tools.research import register_research_tools
+
+        register_document_tools(tools, settings.approved_dirs, audit, stop)
+        register_research_tools(tools)
+        register_manager_tools(tools, PersonalManager(store))
+    except Exception as exc:  # optional tools: the chat still works without them
+        log.warning("Some optional tools are unavailable: %s", type(exc).__name__)
     sites = SiteBuilder(settings.data_dir / "sites")
     try:
         assistant = Assistant(create_provider(settings))
@@ -236,6 +247,15 @@ def build_default_handler(settings):
             return "Emergency stop OFF."
         if cmd == "/tools":
             return ", ".join(tools.names())
+        if cmd == "/tool":
+            tool_name, _, raw = arg.partition(" ")
+            try:
+                kwargs = json.loads(raw) if raw.strip() else {}
+            except ValueError:
+                return "[Error] Arguments must be JSON, for example: /tool list_sites {}"
+            if not isinstance(kwargs, dict):
+                return "[Error] Arguments must be a JSON object."
+            return tools.run(tool_name, **kwargs)
         if cmd == "/time":
             return tools.run("current_time")
         if cmd == "/sysinfo":
@@ -273,7 +293,7 @@ def build_default_handler(settings):
     def handle(text: str) -> str:
         try:
             return dispatch(text)
-        except (ToolError, SiteError, AIError, ValueError) as exc:
+        except (ToolError, SiteError, AIError, ValueError, TypeError) as exc:
             return f"[Error] {exc}"
 
     return handle, stop.trigger
