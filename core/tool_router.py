@@ -1,4 +1,4 @@
-﻿"""Safe, risk-gated tool dispatcher for JARVIS HUD & CLI."""
+"""Safe, risk-gated tool dispatcher for JARVIS HUD & CLI."""
 from __future__ import annotations
 
 import inspect
@@ -38,28 +38,57 @@ _SYS_WORDS = ("system info", "pc info", "specs", "ram", "cpu")
 _TASK_LIST_WORDS = ("my tasks", "list tasks", "tasks", "schedule", "کام", "ٹاسک")
 
 
+_TOOL_START = re.compile(r"^[ \t]*(?:[`*>-]+[ \t]*)?TOOL_CALL\s*:\s*", re.IGNORECASE | re.MULTILINE)
+_DECODER = json.JSONDecoder()
+
+
+def _tool_call_at(text: str, match: re.Match[str]) -> tuple[dict[str, Any], int] | None:
+    """Parse the JSON object that follows TOOL_CALL:. Anything after its closing brace (like a stray ]) is ignored."""
+    start = text.find("{", match.end())
+    if start == -1 or text[match.end():start].strip():
+        return None
+    try:
+        parsed, end = _DECODER.raw_decode(text, start)
+    except ValueError:
+        return None
+    if isinstance(parsed, dict) and isinstance(parsed.get("tool"), str):
+        return parsed, end
+    return None
+
+
 def extract_tool_calls(text: str) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
-
-    for match in _TOOL_LINE.finditer(text):
-        parsed = _safe_load_json(match.group(1))
-        if isinstance(parsed, dict) and isinstance(parsed.get("tool"), str):
-            calls.append(parsed)
-
+    for match in _TOOL_START.finditer(text):
+        found = _tool_call_at(text, match)
+        if found:
+            calls.append(found[0])
     if calls:
         return calls
-
     for match in _JSON_BLOCK.finditer(text):
         parsed = _safe_load_json(match.group(1))
         if isinstance(parsed, dict) and isinstance(parsed.get("tool"), str):
             calls.append(parsed)
-
     return calls
 
 
 def strip_tool_calls(text: str) -> str:
-    cleaned = _TOOL_LINE.sub("", text)
-    cleaned = _JSON_BLOCK.sub("", cleaned)
+    pieces: list[str] = []
+    last = 0
+    for match in _TOOL_START.finditer(text):
+        found = _tool_call_at(text, match)
+        if not found or match.start() < last:
+            continue
+        line_end = text.find("\n", found[1])
+        pieces.append(text[last:match.start()])
+        last = len(text) if line_end == -1 else line_end
+    pieces.append(text[last:])
+
+    def _drop_tool_blocks(block: re.Match[str]) -> str:
+        parsed = _safe_load_json(block.group(1))
+        is_call = isinstance(parsed, dict) and isinstance(parsed.get("tool"), str)
+        return "" if is_call else block.group(0)
+
+    cleaned = _JSON_BLOCK.sub(_drop_tool_blocks, "".join(pieces))
     return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
