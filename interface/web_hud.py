@@ -211,6 +211,7 @@ def build_default_handler(settings):
     from security.audit import AuditLog
     from security.permissions import EmergencyStop
     from tools.builtin import build_registry
+    from core.tool_loop import run_with_tools, tools_hint
     from tools.registry import ToolError
     from tools.site_builder import SiteBuilder, SiteError
 
@@ -287,8 +288,8 @@ def build_default_handler(settings):
             return f"[Setup problem] {setup_error}"
         facts = [m["text"] for m in store.list_memories()]
         extra = "\nFacts the user asked you to remember:\n" + "\n".join(f"- {t}" for t in facts) if facts else ""
-        assistant.conversation.system_prompt = base_prompt + extra
-        return assistant.ask(text)
+        assistant.conversation.system_prompt = base_prompt + extra + tools_hint(tools, low_only=True)
+        return run_with_tools(assistant.ask, tools, text)
 
     def handle(text: str) -> str:
         try:
