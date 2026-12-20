@@ -15,6 +15,7 @@ import re
 import secrets
 import tempfile
 import threading
+import time
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,7 +32,7 @@ FENCE = "`" * 3
 
 SYSTEM_PROMPT = (
     "You are JARVIS, a brilliant, proactive personal AI assistant running on the user's own Windows PC.\n"
-    "Today is @DATE.\n\n"
+    "Today is @DATE. The user's city is @CITY (timezone Asia/Karachi, PKT) unless they say otherwise.\n\n"
     "LANGUAGE: reply in the language the user writes: Urdu script -> Urdu script, Roman Urdu -> Roman Urdu, "
     "English -> English. Be warm, confident and respectful. Be concise, but complete when the user needs detail. "
     "Use Markdown (short lists, **bold**, code blocks).\n\n"
@@ -42,7 +43,9 @@ SYSTEM_PROMPT = (
     "changed: ALWAYS call news_search or web_search FIRST, then answer from the results and name your sources. "
     "If the first search is weak, search again with better keywords (English keywords often work best) or open a "
     "promising page with fetch_url. Never tell the user to visit a website instead of searching yourself.\n"
-    "- Use your tools (documents, tasks, system info) instead of guessing.\n"
+    "- Use your tools instead of guessing: weather -> weather; namaz times -> prayer_times; any maths -> calculate "
+    "(never do long arithmetic in your head); money -> convert_currency; facts about people, places or things -> "
+    "wiki, then web_search if needed; documents, tasks and system info have their own tools.\n"
     "- If a tool fails or is refused, say so honestly and try another way. Never invent facts or sources.\n\n"
     "BUILDING WEBSITES, WIDGETS AND SMALL APPS: write complete, modern, good-looking, responsive code (HTML, CSS "
     "and JS; no external libraries or images: use CSS gradients and inline SVG). Output it as ONE block in this "
@@ -73,14 +76,16 @@ class WebBackend:
     """Everything behind the page: AI, memory, tools, power mode, uploads and generated sites."""
 
     def __init__(self, settings: Any, provider: Any = None) -> None:
-        from core.ai_engine import AIError, create_provider
+        from core.ai_engine import AIError
         from core.assistant import Assistant
         from core.power_mode import PowerMode
+        from core.smart_provider import build_smart_provider
         from interface.uploads import UploadManager
         from memory.store import MemoryStore
         from security.audit import AuditLog
         from security.permissions import EmergencyStop, Risk
         from tools.builtin import build_registry
+        from tools.info_tools import register_info_tools
         from tools.site_builder import SiteBuilder, slugify
         from tools.web_tools import register_web_tools
 
@@ -98,6 +103,7 @@ class WebBackend:
             self.tools._confirm = self.power.confirm
         self._register_optional_tools()
         register_web_tools(self.tools)
+        register_info_tools(self.tools)
 
         self.sites = SiteBuilder(Path(settings.data_dir) / "sites")
         self.uploads = UploadManager(Path(settings.data_dir) / "workspace")
@@ -107,10 +113,11 @@ class WebBackend:
         self._lock = threading.Lock()
         self._last_site: str | None = None
         self._site_events: list[dict[str, Any]] = []
+        self._progress: list[str] = []
         self.setup_error = ""
         if provider is None:
             try:
-                provider = create_provider(settings)
+                provider = build_smart_provider(settings)
             except AIError as exc:
                 self.setup_error = str(exc)
         self.assistant = Assistant(provider) if provider is not None else None
@@ -164,7 +171,9 @@ class WebBackend:
         facts = [m["text"] for m in self.store.list_memories()]
         extra = "\n\nFacts the user asked you to remember:\n" + "\n".join(f"- {t}" for t in facts) if facts else ""
         now = datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
-        return SYSTEM_PROMPT.replace("@DATE", now) + extra + agent_hint(self.tools)
+        from tools.info_tools import default_city
+
+        return SYSTEM_PROMPT.replace("@DATE", now).replace("@CITY", default_city()) + extra + agent_hint(self.tools)
 
     def _attachment_text(self) -> str:
         from interface.uploads import UploadError
@@ -227,10 +236,13 @@ class WebBackend:
                 if self.stop.active:
                     return {"reply": "Emergency stop is ON. Press **Resume** to continue.", "events": []}
                 self.assistant.conversation.system_prompt = self._system_prompt()
-                self._last_site, self._site_events = None, []
+                self._last_site, self._site_events, self._progress = None, [], []
+                started = time.monotonic()
                 reply, events = run_agent(self._ask, self.tools, text + self._attachment_text(),
-                                          should_stop=lambda: self.stop.active)
-                return {"reply": reply, "events": self._site_events + events, "site": self._last_site}
+                                          should_stop=lambda: self.stop.active, on_progress=self._progress.append)
+                meta = {"model": getattr(self.assistant._provider, "last_model", ""),
+                        "secs": round(time.monotonic() - started, 1)}
+                return {"reply": reply, "events": self._site_events + events, "site": self._last_site, "meta": meta}
             except (AIError, ToolError, SiteError, UploadError, ValueError) as exc:
                 return {"reply": f"**Error:** {exc}", "events": []}
 
@@ -251,6 +263,9 @@ class WebBackend:
             self.clear()
             return "Chat cleared."
         return "Unknown command. Type /help."
+
+    def progress(self) -> dict[str, Any]:
+        return {"steps": list(self._progress), "busy": self._lock.locked()}
 
     def clear(self) -> None:
         if self.assistant is not None:
@@ -391,10 +406,10 @@ class WebServer:
                     if found is None:
                         return self._json(404, {"error": "Not found."})
                     return self._send(200, found[0], found[1], csp=_SITE_CSP)
-                if path == "/api/state":
+                if path in ("/api/state", "/api/progress"):
                     if not self._token_ok():
                         return self._json(401, {"error": "Missing or wrong token."})
-                    return self._json(200, app.backend.state())
+                    return self._json(200, app.backend.progress() if path == "/api/progress" else app.backend.state())
                 self._json(404, {"error": "Not found."})
 
             def do_POST(self):  # noqa: N802
@@ -433,7 +448,8 @@ class WebServer:
                     result = backend.handle_text(text.strip())
                     if isinstance(result, dict):
                         return self._json(200, {"reply": str(result.get("reply", "")),
-                                                "events": result.get("events") or [], "site": result.get("site")})
+                                                "events": result.get("events") or [], "site": result.get("site"),
+                                                "meta": result.get("meta")})
                     return self._json(200, {"reply": str(result)})
                 if path == "/api/stop":
                     return self._json(200, backend.stop_now())

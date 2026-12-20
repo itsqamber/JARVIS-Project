@@ -89,6 +89,8 @@ pre code{display:block;background:none;padding:11px 13px;overflow-x:auto;white-s
 .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .tchip{font-size:.72rem;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--muted);cursor:pointer}
 .tchip.ok{color:var(--ok);border-color:rgba(46,230,166,.45)}.tchip.bad{color:#ff9bb0;border-color:rgba(255,77,109,.5)}
+.meta{margin-top:6px;font-size:.7rem;color:var(--muted);opacity:.8}
+.retry{margin-top:8px;font:inherit;font-size:.8rem;color:var(--accent);background:rgba(0,212,255,.08);border:1px solid var(--line2);border-radius:10px;padding:5px 12px;cursor:pointer}
 .typing{display:flex;align-items:center;gap:10px;color:var(--muted)}
 .dots span{display:inline-block;width:7px;height:7px;margin-inline-end:4px;border-radius:50%;background:var(--accent);animation:bounce 1.1s infinite}
 .dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
@@ -283,14 +285,16 @@ function showWelcome() {
   if (box.children.length) return;
   const chips = [
     ["Duniya ki latest khabrein", "duniya ki taaza tareen khabrein search karke batao"],
+    ["Aaj ka weather", "aaj ka weather batao"],
+    ["Namaz ke auqaat", "aaj ki namaz ke auqaat batao"],
+    ["USD to PKR rate", "100 US dollar kitne Pakistani rupay hain?"],
     ["Pakistan cricket news", "Pakistan cricket team ki latest news batao"],
     ["Landing page banao", "chai cafe ka khoobsurat dark theme landing page banao aur preview dikhao"],
-    ["Weather widget banao", "ek sundar weather widget banao jis ka preview dikha sako"],
-    ["Aaj ka waqt", "abhi kya waqt hua hai?"],
-    ["Meri tasks", "meri open tasks dikhao"]
+    ["Meri tasks", "meri open tasks dikhao"],
+    ["Subah ki briefing", "meri subah ki briefing do: weather, meri tasks, aur duniya ki top 3 khabrein"]
   ];
   const w = document.createElement("div"); w.id = "welcome";
-  w.innerHTML = "<h2>Salam! Main JARVIS hoon.</h2><div>Main internet search kar sakta hoon, websites aur widgets bana kar live preview dikha sakta hoon, files padh sakta hoon, aur tasks sambhal sakta hoon.</div><div class='grid'></div>";
+  w.innerHTML = "<h2>Salam! Main JARVIS hoon.</h2><div>Main internet search, weather, namaz ke auqaat, currency aur hisaab kitaab kar sakta hoon, websites aur widgets bana kar live preview dikha sakta hoon, files padh sakta hoon, aur tasks sambhal sakta hoon.</div><div class='grid'></div>";
   chips.forEach(function (c) {
     const b = document.createElement("button"); b.className = "chip"; b.textContent = c[0];
     b.onclick = function () { send(c[1]); };
@@ -299,7 +303,7 @@ function showWelcome() {
   box.appendChild(w);
 }
 
-function addMsg(role, text, events, persist) {
+function addMsg(role, text, events, persist, meta) {
   const w = $("welcome"); if (w) w.remove();
   const row = document.createElement("div"); row.className = "row " + role;
   const av = document.createElement("div"); av.className = "av"; av.textContent = role === "user" ? "U" : "J";
@@ -315,6 +319,14 @@ function addMsg(role, text, events, persist) {
       tools.appendChild(c);
     });
     bubble.appendChild(tools);
+  }
+  if (meta && meta.model) {
+    const m = document.createElement("div"); m.className = "meta";
+    m.textContent = meta.model + (meta.secs ? " - " + meta.secs + "s" : ""); bubble.appendChild(m);
+  }
+  if (role === "bot" && /^\*\*Error:\*\*/.test(text) && state.lastUser) {
+    const rb = document.createElement("button"); rb.className = "retry"; rb.textContent = "Dobara koshish";
+    rb.onclick = function () { row.remove(); send(state.lastUser); }; bubble.appendChild(rb);
   }
   row.appendChild(av); row.appendChild(bubble); $("msgs").appendChild(row); scrollDown();
   if (persist !== false) { history.push({role: role, text: text}); saveHistory(); }
@@ -347,19 +359,22 @@ function setBusy(b) {
   state.busy = b; $("btnSend").disabled = b; $("dot").className = b ? "busy" : (state.stopped ? "stop" : "");
   setReactor(b ? "thinking" : (state.stopped ? "stopped" : (state.hands ? "listening" : "idle")));
   $("sub").textContent = b ? "Soch raha hoon..." : (state.stopped ? "Emergency stop ON" : "Online. Ready.");
-  const old = $("typing"); if (old) old.remove(); clearInterval(state.timer);
+  const old = $("typing"); if (old) old.remove(); clearInterval(state.timer); clearInterval(state.poll);
   if (b) {
     const row = document.createElement("div"); row.className = "row bot"; row.id = "typing";
     row.innerHTML = "<div class='av'>J</div><div class='bubble typing'><span class='dots'><span></span><span></span><span></span></span><span id='secs'>0s</span></div>";
-    $("msgs").appendChild(row); scrollDown(); let n = 0;
-    state.timer = setInterval(function () { n++; const s = $("secs"); if (s) s.textContent = n + "s - search ya tools use ho sakte hain"; }, 1000);
+    $("msgs").appendChild(row); scrollDown(); let n = 0; state.step = "";
+    state.timer = setInterval(function () { n++; const s = $("secs"); if (s) s.textContent = n + "s" + (state.step ? " - " + state.step : ""); }, 1000);
+    state.poll = setInterval(function () {
+      api("/api/progress").then(function (r) { if (r.steps && r.steps.length) state.step = r.steps[r.steps.length - 1]; }).catch(function () {});
+    }, 900);
   }
 }
 
 async function send(override) {
   const text = (typeof override === "string" ? override : $("box").value).trim();
   if (!text || state.busy) return;
-  $("box").value = ""; autosize();
+  $("box").value = ""; autosize(); state.lastUser = text;
   const files = state.attachments.slice(); state.attachments = []; renderAttached();
   addMsg("user", text + (files.length ? "\n\n[files: " + files.join(", ") + "]" : ""));
   setBusy(true);
@@ -367,7 +382,7 @@ async function send(override) {
   try {
     const r = await api("/api/chat", {text: text});
     reply = r.reply || "";
-    addMsg("bot", reply, r.events);
+    addMsg("bot", reply, r.events, true, r.meta);
     if (r.events && r.events.length) logEvents(r.events);
     if (r.site) showSite(r.site);
   } catch (e) { reply = ""; addMsg("bot", "**Error:** " + e.message); }

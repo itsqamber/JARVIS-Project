@@ -64,6 +64,3 @@ Status words: VERIFIED = checked on the author's PC. PENDING = code written, not
 - Temperature sensors report "unavailable" instead of guessing.
 - Free Gemini tier limits change; prompts may be used by Google to improve its products.
 '@ | Set-Content DEVELOPMENT_LOG.md -Encoding UTF8
-git add DEVELOPMENT_LOG.md
-git commit -m "Update development log"
-git push

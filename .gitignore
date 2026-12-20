@@ -28,3 +28,4 @@ data/*
 # OS / editor
 Thumbs.db
 desktop.ini
+*.bak

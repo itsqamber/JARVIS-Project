@@ -56,7 +56,7 @@ def _body_snippet(exc: urllib.error.HTTPError) -> str:
 
 
 class OpenAICompatibleProvider(AIProvider):
-    def __init__(self, base_url: str, model: str, api_key: str = "", timeout: float = 60.0) -> None:
+    def __init__(self, base_url: str, model: str, api_key: str = "", timeout: float = 40.0) -> None:
         self._base = base_url.rstrip("/")
         self._model = model
         self._api_key = api_key
@@ -77,7 +77,8 @@ class OpenAICompatibleProvider(AIProvider):
         except urllib.error.HTTPError as exc:
             log.warning("AI service returned HTTP %s: %s", exc.code, _body_snippet(exc))
             raise AIError(_http_message(exc.code)) from None
-        except urllib.error.URLError:
+        except urllib.error.URLError as exc:
+            log.warning("AI service unreachable: %s", getattr(exc, "reason", exc))
             raise AIError("Cannot reach the AI service. Check your internet connection.") from None
         except TimeoutError:
             raise AIError("The AI service took too long to answer. Try again.") from None
