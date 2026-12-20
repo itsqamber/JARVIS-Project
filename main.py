@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         from interface.jarvis_hud import run_hud
         return run_hud()
     if args.web:
-        from interface.web_hud import main as run_web_chat
+        from interface.web_app import main as run_web_chat
         return run_web_chat([])
     try:
         settings = load_settings()

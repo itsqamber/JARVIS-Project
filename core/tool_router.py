@@ -39,7 +39,7 @@ _TASK_LIST_WORDS = ("my tasks", "list tasks", "tasks", "schedule", "کام", "ٹ
 
 
 _TOOL_START = re.compile(r"^[ \t]*(?:[`*>-]+[ \t]*)?TOOL_CALL\s*:\s*", re.IGNORECASE | re.MULTILINE)
-_DECODER = json.JSONDecoder()
+_DECODER = json.JSONDecoder(strict=False)
 
 
 def _tool_call_at(text: str, match: re.Match[str]) -> tuple[dict[str, Any], int] | None:
