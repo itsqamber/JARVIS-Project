@@ -65,3 +65,9 @@ Status words: VERIFIED = checked on the author's PC. PENDING = code written, not
 ## 2026-12-19 - Phase 15B-D verified
 - 78 tests passed. voice/handsfree.py fixed after an accidental overwrite of voice/listener.py.
 - Note: DEVELOPMENT_LOG.md was deleted by mistake once and restored from git history.
+
+## 2026-12-20 - Phases 15E-16 (VERIFIED: 114 tests pass)
+- 15E: HUD upload, Power Mode, hands-free mic, tool calls, --web.
+- 15F/15G: tool loop for the web chat, tolerant TOOL_CALL parsing.
+- 16: new web app (interface/web_app.py and web_ui.html): agent loop, ddgs web and news search, live sandboxed site preview, uploads, Power Mode, browser voice. Auto-start can launch --web.
+- Tagged v1.1.
